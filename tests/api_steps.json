@@ -1,0 +1,19 @@
+[
+ {"waitFor": "wxsim.ready + ' ' + wxsim.logs.length", "match": "^true", "timeout": 60000, "name": "simulator started"},
+ {"waitFor": "wxsim.logs.join(' | ')", "match": "-- step 0", "timeout": 60000, "name": "the GML autotest started (launch query autotest=1)"},
+ {"waitFor": "wxsim.logs.join(' | ')", "match": "WXTEST OPENDATA SHOWN", "timeout": 120000, "name": "reached the open data step"},
+ {"waitFor": "JSON.stringify(wxsim.stats.openDataHistory || [])", "match": "\"shown\":true", "timeout": 10000, "name": "the open data context's screenCanvas layer came on screen"},
+ {"expect": "JSON.stringify(wxsim.stats.openDataHistory[0].rect)", "match": "\"left\":32\\.5", "name": "at the rect from wechat_game_to_screen_rect (x 60 -> 32.5 CSS px)"},
+ {"expect": "wxsim.logs.filter(l => /od\\.getFriendCloudStorage/.test(l)).length + ' ' + wxsim.openDataPixel(40, 26).join(',')", "match": "^[0-9]+ 2[0-9],2[0-9],3[0-9],2[0-9]{2}", "name": "the ranking template drew its panel"},
+ {"shot": "open_data"},
+ {"waitFor": "wxsim.logs.join(' | ')", "match": "WXTEST OPENDATA HIDDEN", "timeout": 60000, "name": "open data hidden step"},
+ {"waitFor": "JSON.stringify(wxsim.stats.openDataHistory || [])", "match": "\"shown\":true.*\"shown\":false", "timeout": 10000, "name": "the open data layer is hidden again"},
+ {"waitFor": "wxsim.logs.join(' | ')", "match": "WXTEST DONE", "timeout": 120000, "name": "the GML autotest finished"},
+ {"expect": "(wxsim.logs.join(' | ').match(/WXTEST DONE pass=\\d+ fail=\\d+/) || [''])[0]", "match": "fail=0$", "name": "GML autotest: no failures"},
+ {"expect": "JSON.stringify(wxsim.stats.shares)", "match": "from=menu.*from=button|from=button.*from=menu", "name": "both shares reached WeChat (menu content + wechat_share)"},
+ {"expect": "wxsim.stats.pays.length + ' ' + wxsim.stats.vibrate + ' ' + wxsim.stats.clipboard", "match": "^[3-9] 2 hello 微信$", "name": "payment sheets, vibrations and the clipboard reached the sim"},
+ {"expect": "wxsim.logs.filter(l => /uncaught|listener error/i.test(l)).length", "match": "^0$", "name": "no uncaught errors"},
+ {"eval": "wxsim.logs.filter(l => /WXTEST FAIL/.test(l))"},
+ {"shot": "done"},
+ {"cmd": ["count"]}
+]

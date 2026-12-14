@@ -1,0 +1,334 @@
+[gml_api]
+module GMWeChatMiniGames;
+
+// GMWeChatMiniGames: the WeChat Mini Game API (wx) for GameMaker HTML5 games converted to WeChat Mini Games with
+// tools/gmwx_convert.py.
+//   HTML5 only: GMWeChatMiniGames.js wraps the `wx` object that WeChat gives every mini game. In an ordinary browser
+//   wechat_is_available() is false and every call answers Unsupported (its callback still runs once). The simulator
+//   in tools/wxsim provides a test `wx` (wechat_is_simulator() is true there).
+//
+// Async functions take a callback(result) and call it exactly once, on a later frame, also when they fail. `result`
+// is a struct with at least:
+//   success       : bool
+//   error_code    : real    0 on success; WeChat's errCode when it gives one (ads: 1000-1008, payments: -1, -2, 1,
+//                            -15001...), else the WeChatResult the call returned
+//   error_message : string  WeChat's errMsg ("login:fail ...", "requestMidasPayment:fail cancel"), or the
+//                            extension's own reason
+// plus the fields WeChat returns, with WeChat's own names (code, userInfo, authSetting, isEnded, data...), named at
+// each function. They also return a WeChatResult at once: when it is not Ok the callback still runs once with
+// success = false.
+//
+// Events WeChat sends by itself (show/hide, share from the "..." menu, ad close, keyboard, network, memory, subpackage
+// progress) go to the one function given to wechat_set_event_callback: callback(event) with event.type (a
+// WeChatEvent) and the event's fields.
+//
+// What needs YOUR WeChat account (none of it can be tested without one): a real AppID, server domains for
+// wx.request, ad unit ids (流量主), virtual payment (offerId, AppKey, a server that signs orders), share image review,
+// the privacy declaration. See docs/ACCOUNT.md.
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum WeChatResult : int32
+{
+    Ok = 0,
+    NotWeChat = -1,         // not running as a WeChat Mini Game (an ordinary browser, or not HTML5)
+    InvalidArgument = -2,   // an empty or malformed argument (bad JSON, unknown ad kind, empty ad unit id...)
+    Unsupported = -3,       // this WeChat / base library has no such API (wx.canIUse is false)
+    Busy = -4,              // the same request is still running (login, a payment, an ad show, a modal)
+    InvalidHandle = -5,     // no ad / button with that handle (destroyed?)
+    NotReady = -6,          // the ad has not loaded yet (wechat_ad_load first, or wait for its Load event)
+    Failed = -7             // WeChat threw; wechat_last_error() has the reason
+}
+
+[global, bind = typed_gml]
+enum WeChatAdKind : int32
+{
+    Rewarded = 0,       // wx.createRewardedVideoAd: show() -> callback with isEnded (reward only when true)
+    Interstitial = 1,   // wx.createInterstitialAd
+    Banner = 2,         // wx.createBannerAd (no longer maintained by WeChat from base library 3.5.5: prefer Custom)
+    Custom = 3          // wx.createCustomAd (template ads; replaces banner and grid ads)
+}
+
+[global, bind = typed_gml]
+enum WeChatEvent : int32
+{
+    Show = 0,               // the game came to the front: scene, query, shareTicket, referrerInfo
+    Hide = 1,               // the game went to the background (save here)
+    ShareMenu = 2,          // the player shared from the "..." menu (timeline: bool): the content came from
+                            // wechat_share_set_content
+    AudioInterruptionBegin = 3,
+    AudioInterruptionEnd = 4,
+    MemoryWarning = 5,      // level (Android)
+    NetworkChange = 6,      // isConnected, networkType
+    KeyboardInput = 7,      // value (every key typed into wechat_keyboard_show)
+    KeyboardConfirm = 8,    // value
+    KeyboardComplete = 9,   // value (the keyboard closed)
+    AdLoad = 10,            // handle, kind
+    AdError = 11,           // handle, kind, error_code, error_message
+    AdClose = 12,           // handle, kind, isEnded (rewarded)
+    AdResize = 13,          // handle, kind, width, height (banner)
+    SubpackageProgress = 14,// name, progress (0-100), totalBytesWritten, totalBytesExpectedToWrite
+    WindowResize = 15,      // windowWidth, windowHeight
+    Error = 16,             // message, stack (an uncaught script error WeChat reported)
+    UserInfoButton = 17     // handle, success, userInfo... (a tap on a wechat_user_info_button)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// State and system
+// ---------------------------------------------------------------------------------------------------------------------
+
+// true inside WeChat (or the wxsim simulator): the converted game has the wx object
+[global, bind = typed_gml]
+function wechat_is_available() : bool;
+
+// true in tools/wxsim (the test double), false in real WeChat
+[global, bind = typed_gml]
+function wechat_is_simulator() : bool;
+
+[global, bind = typed_gml]
+function wechat_get_version() : string;
+
+// the reason for the last failure (any call)
+[global, bind = typed_gml]
+function wechat_last_error() : string;
+
+// The one function that gets WeChat's events: callback(event), event.type is a WeChatEvent. Replaces the previous one.
+// Events that happen before a callback is set (the first Show) are kept and delivered when one is set.
+[global, bind = typed_gml]
+function wechat_set_event_callback(callback : func) : int32;
+
+// wx.getWindowInfo + getDeviceInfo + getAppBaseInfo (getSystemInfoSync on old base libraries) as JSON text:
+// platform ("ios", "android", "windows", "mac", "devtools"), pixelRatio, windowWidth/Height, safeArea, SDKVersion...
+[global, bind = typed_gml]
+function wechat_get_system_info_json() : string;
+
+// wx.getLaunchOptionsSync() as JSON text: scene, query (the share link's query), shareTicket, referrerInfo
+[global, bind = typed_gml]
+function wechat_get_launch_options_json() : string;
+
+// wx.getMenuButtonBoundingClientRect() as JSON text (the "..." capsule: keep your buttons out of it)
+[global, bind = typed_gml]
+function wechat_get_menu_button_rect_json() : string;
+
+// wx.canIUse(name): "createCustomAd", "requestMidasPaymentGameItem", "getOpenDataContext.object.sharedCanvasMode"...
+[global, bind = typed_gml]
+function wechat_can_i_use(name : string) : bool;
+
+// Calls any asynchronous wx API that takes {success, fail}: wechat_call("getBatteryInfo", "{}", callback).
+// options_json: the options object as JSON text. result: success, error_code, error_message, data (WeChat's answer).
+[global, bind = typed_gml]
+function wechat_call(api_name : string, options_json : string, callback : func) : int32;
+
+// wx.setPreferredFramesPerSecond (1-60)
+[global, bind = typed_gml]
+function wechat_set_fps(fps : int32) : int32;
+
+[global, bind = typed_gml]
+function wechat_set_keep_screen_on(keep_on : bool) : int32;
+
+// wx.triggerGC: a hint to collect garbage now (after a level change)
+[global, bind = typed_gml]
+function wechat_trigger_gc() : int32;
+
+// wx.exitMiniProgram
+[global, bind = typed_gml]
+function wechat_exit() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Login, user info, privacy
+// ---------------------------------------------------------------------------------------------------------------------
+
+// wx.login. result: code (send it to YOUR SERVER, which calls code2Session with your AppSecret to get the openid and
+// session_key: never put the AppSecret in the game)
+[global, bind = typed_gml]
+function wechat_login(callback : func) : int32;
+
+// wx.checkSession: success = the session_key on your server is still valid
+[global, bind = typed_gml]
+function wechat_check_session(callback : func) : int32;
+
+// wx.getSetting. result: authSetting (struct: "scope.userInfo": true...)
+[global, bind = typed_gml]
+function wechat_get_setting(callback : func) : int32;
+
+// wx.authorize(scope): "scope.userLocation", "scope.record", "scope.writePhotosAlbum", "scope.WxFriendInteraction"...
+// (scope.userInfo cannot be asked this way: use wechat_user_info_button_create)
+[global, bind = typed_gml]
+function wechat_authorize(scope : string, callback : func) : int32;
+
+// wx.getUserInfo: only after the player allowed scope.userInfo. result: userInfo (nickName, avatarUrl...), rawData,
+// signature, encryptedData, iv
+[global, bind = typed_gml]
+function wechat_get_user_info(lang : string, callback : func) : int32;
+
+// wx.createUserInfoButton: the only way to ask for the player's name and avatar. A transparent native button over the
+// game at x, y, width, height (CSS pixels of the screen: wechat_get_system_info_json's windowWidth/Height); text ""
+// for an invisible one. Each tap sends a UserInfoButton event with handle, success and userInfo. Returns the handle (> 0)
+// or a negative WeChatResult.
+[global, bind = typed_gml]
+function wechat_user_info_button_create(x : real, y : real, width : real, height : real, text : string) : int32;
+
+[global, bind = typed_gml]
+function wechat_user_info_button_show(handle : int32, visible : bool) : int32;
+
+[global, bind = typed_gml]
+function wechat_user_info_button_destroy(handle : int32) : int32;
+
+// wx.getPrivacySetting. result: needAuthorization, privacyContractName
+[global, bind = typed_gml]
+function wechat_privacy_get_setting(callback : func) : int32;
+
+// wx.requirePrivacyAuthorize: shows WeChat's privacy popup when needed. success = the player agreed.
+[global, bind = typed_gml]
+function wechat_privacy_require(callback : func) : int32;
+
+[global, bind = typed_gml]
+function wechat_privacy_open_contract(callback : func) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Share
+// ---------------------------------------------------------------------------------------------------------------------
+
+// wx.showShareMenu: show "share to a friend" (and "share to Moments" when timeline is true) in the "..." menu.
+// with_share_ticket: group shares carry a shareTicket (for group rankings)
+[global, bind = typed_gml]
+function wechat_share_menu_show(with_share_ticket : bool, timeline : bool) : int32;
+
+[global, bind = typed_gml]
+function wechat_share_menu_hide() : int32;
+
+// What the "..." menu shares (wx.onShareAppMessage / onShareTimeline answer with it). image_url: a package path
+// ("share/card.png", 5:4) or an https URL; "" = WeChat's default. query: "key=value&..." read back by the
+// receiver's wechat_get_launch_options_json().query.
+[global, bind = typed_gml]
+function wechat_share_set_content(title : string, image_url : string, query : string) : int32;
+
+// wx.shareAppMessage: opens the share sheet now. WeChat does not tell the game whether the player really shared
+// (it removed that callback), so never reward a share.
+[global, bind = typed_gml]
+function wechat_share(title : string, image_url : string, query : string) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ads (ad unit ids come from your account's 流量主 page, available once the game has enough users)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Creates an ad. x, y, width: CSS pixels, for Banner / Custom only (ignored otherwise). Returns the handle (> 0) or a
+// negative WeChatResult. WeChat starts loading rewarded, interstitial and banner ads at once: AdLoad / AdError events.
+[global, bind = typed_gml]
+function wechat_ad_create([type_hint = `WeChatAdKind`] kind : int32, ad_unit_id : string, x : real, y : real, width : real) : int32;
+
+// ad.load(). result: success, error_code (1004: no ad to show now)
+[global, bind = typed_gml]
+function wechat_ad_load(handle : int32, callback : func) : int32;
+
+// ad.show(). Rewarded: the callback runs when the video closes, result.isEnded = watched to the end (give the reward
+// only then). Interstitial: when it closes. Banner / Custom: when shown. On a failure (not loaded, no fill) the
+// callback gets success = false at once.
+[global, bind = typed_gml]
+function wechat_ad_show(handle : int32, callback : func) : int32;
+
+[global, bind = typed_gml]
+function wechat_ad_hide(handle : int32) : int32;
+
+// Banner / Custom: moves the ad (CSS pixels)
+[global, bind = typed_gml]
+function wechat_ad_set_position(handle : int32, x : real, y : real, width : real) : int32;
+
+[global, bind = typed_gml]
+function wechat_ad_destroy(handle : int32) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Payments (WeChat virtual payment: needs your offerId, a payment-enabled company account and a server)
+// ---------------------------------------------------------------------------------------------------------------------
+
+// wx.requestMidasPayment (game currency). options_json: {"mode":"game","env":0,"offerId":"...","currencyType":"CNY",
+// "platform":"android","buyQuantity":10,"zoneId":"1","outTradeNo":"..."}. success means WeChat took the payment;
+// credit the currency only after YOUR SERVER confirms it (its balance query / callback), never from this callback.
+[global, bind = typed_gml]
+function wechat_pay_currency(options_json : string, callback : func) : int32;
+
+// wx.requestMidasPaymentGameItem (item purchase). options_json: {"signData":"...","paySig":"...","signature":"..."}
+// - all three made by YOUR SERVER with the AppKey and session_key.
+[global, bind = typed_gml]
+function wechat_pay_item(options_json : string, callback : func) : int32;
+
+// wx.checkIsSupportMidasPayment where WeChat has it (iOS payments: WeChat 8.0.68+, iOS 15+). result: data
+[global, bind = typed_gml]
+function wechat_pay_is_supported(callback : func) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Friend rankings (open data context) and cloud storage
+// ---------------------------------------------------------------------------------------------------------------------
+
+// wx.setUserCloudStorage: kv_json is a JSON object {"score": "1200", ...} (values are text; at most 128 keys, key +
+// value at most 1 KB). WeChat's ranking format for a score: wechat_cloud_score_value(score).
+[global, bind = typed_gml]
+function wechat_cloud_set(kv_json : string, callback : func) : int32;
+
+// wx.removeUserCloudStorage: keys_json is a JSON array of keys
+[global, bind = typed_gml]
+function wechat_cloud_remove(keys_json : string, callback : func) : int32;
+
+// Sends a message (JSON text) to the open data context (opendata/index.js). The template in this repository's opendata/ folder (copied by gmwx_convert.py --open-data opendata) draws
+// rankings for {"type":"friendRank","key":"score"}, {"type":"groupRank","key":"score","shareTicket":"..."},
+// {"type":"close"}.
+[global, bind = typed_gml]
+function wechat_open_data_post(message_json : string) : int32;
+
+// Shows the open data context's canvas over the game at x, y, width, height (CSS pixels) - WeChat's screenCanvas mode
+// (base library 3.6.6+; Unsupported before). The game cannot read its pixels: WeChat keeps friend data private.
+[global, bind = typed_gml]
+function wechat_open_data_show(x : real, y : real, width : real, height : real) : int32;
+
+[global, bind = typed_gml]
+function wechat_open_data_hide() : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Device and UI
+// ---------------------------------------------------------------------------------------------------------------------
+
+// style: "light", "medium", "heavy" (wx.vibrateShort) or "long" (wx.vibrateLong)
+[global, bind = typed_gml]
+function wechat_vibrate(style : string) : int32;
+
+[global, bind = typed_gml]
+function wechat_clipboard_set(text : string, callback : func) : int32;
+
+// result: data (the clipboard text)
+[global, bind = typed_gml]
+function wechat_clipboard_get(callback : func) : int32;
+
+// icon: "success", "error", "loading", "none"
+[global, bind = typed_gml]
+function wechat_toast(title : string, icon : string, duration_ms : real) : int32;
+
+// wx.showModal. result: confirm, cancel, content (when editable)
+[global, bind = typed_gml]
+function wechat_modal(title : string, content : string, show_cancel : bool, editable : bool, callback : func) : int32;
+
+[global, bind = typed_gml]
+function wechat_loading_show(title : string) : int32;
+
+[global, bind = typed_gml]
+function wechat_loading_hide() : int32;
+
+// wx.showKeyboard: typing sends KeyboardInput / KeyboardConfirm / KeyboardComplete events. The callback runs once the
+// keyboard closes: result.value is the text.
+[global, bind = typed_gml]
+function wechat_keyboard_show(default_value : string, max_length : int32, multiple : bool, callback : func) : int32;
+
+// result: networkType ("wifi", "4g", "none"...)
+[global, bind = typed_gml]
+function wechat_get_network_type(callback : func) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Subpackages
+// ---------------------------------------------------------------------------------------------------------------------
+
+// wx.loadSubpackage(name): SubpackageProgress events while it downloads, then the callback. gmwx_convert.py loads the
+// asset subpackages it makes before the game starts; this is for your own (late levels, music).
+[global, bind = typed_gml]
+function wechat_load_subpackage(name : string, callback : func) : int32;

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>wxsim - WeChat Mini Game simulator (GMWeChatMiniGames)</title>
+<style>
+  body { margin: 0; background: #1e1e1e; color: #ddd; font: 13px/1.4 system-ui, sans-serif; display: flex; gap: 16px; padding: 12px; }
+  #phone { position: relative; background: #000; border-radius: 18px; padding: 10px; box-shadow: 0 0 0 2px #444; flex: none; }
+  #screen { position: relative; overflow: hidden; background: #000; }
+  #game { display: block; touch-action: none; }
+  #overlay { position: absolute; inset: 0; pointer-events: none; }
+  #overlay > * { pointer-events: auto; }
+  .capsule { position: absolute; top: 51px; right: 7px; width: 87px; height: 32px; border-radius: 16px; background: rgba(255,255,255,.6); color: #000; font-size: 18px; text-align: center; line-height: 30px; cursor: pointer; }
+  .toast { position: absolute; left: 50%; top: 45%; transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; padding: 10px 16px; border-radius: 8px; }
+  .dlg { position: absolute; left: 10%; right: 10%; top: 30%; background: #fff; color: #000; border-radius: 10px; padding: 16px; }
+  .dlg button { margin: 10px 8px 0 0; }
+  .ad { position: absolute; inset: 0; background: #222; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 18px; }
+  .banner { position: absolute; background: #ffd54f; color: #000; text-align: center; font-size: 12px; }
+  .ubtn { position: absolute; background: rgba(7,193,96,.35); border: 1px dashed #07c160; }
+  #side { flex: 1; min-width: 300px; }
+  #side button { margin: 0 4px 4px 0; }
+  #log { height: 70vh; overflow: auto; background: #111; padding: 6px; font: 12px/1.35 Consolas, monospace; white-space: pre-wrap; }
+  .e { color: #f77; } .w { color: #fc6; } .i { color: #8cf; }
+</style>
+</head>
+<body>
+<div id="phone"><div id="screen"><canvas id="game"></canvas><div id="overlay"><div class="capsule" id="capsule" title="... menu: share">•••</div></div></div></div>
+<div id="side">
+  <div>
+    <button id="bHide">onHide</button><button id="bShow">onShow</button><button id="bShare">menu: share</button>
+    <button id="bMem">memory warning</button><button id="bInt">audio interruption</button><button id="bReload">reload</button>
+    <button id="bClear">clear storage</button>
+  </div>
+  <div id="info"></div>
+  <div id="log"></div>
+</div>
+<script src="sim_main.js"></script>
+</body>
+</html>

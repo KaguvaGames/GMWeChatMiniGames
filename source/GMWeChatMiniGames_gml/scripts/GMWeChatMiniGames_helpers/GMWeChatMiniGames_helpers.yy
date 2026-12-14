@@ -1,0 +1,10 @@
+{
+  "$GMScript":"v1",
+  "%Name":"GMWeChatMiniGames_helpers",
+  "isCompatibility":false,
+  "isDnD":false,
+  "name":"GMWeChatMiniGames_helpers",
+  "parent":{"name":"GMWeChatMiniGames","path":"folders/GMWeChatMiniGames.yy",},
+  "resourceType":"GMScript",
+  "resourceVersion":"2.0",
+}
