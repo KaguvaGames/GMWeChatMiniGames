@@ -29,6 +29,19 @@ Docs:
 - [docs/ACCOUNT.md](docs/ACCOUNT.md): what needs your WeChat developer account.
 - [docs/LIMITS.md](docs/LIMITS.md): size and runtime limits, and how the converter deals with them.
 
+## When to use it
+
+**A good choice for:**
+
+- Turning a GameMaker web export into a WeChat Mini Game project, with login, sharing, ads and payments.
+- Checking a converted game on your computer first, in a simulator that needs no WeChat account.
+
+**Better with something else:**
+
+- Games not made for China: publishing needs a filing there, a review and more papers for paid games, so use a normal web export.
+- Big or heavy games: the main package may be 4 MB and all of it 30 MB, and WeChat's normal mode on iPhones is slow.
+- Projects that need a proven tool: it ran only in our simulator, never in WeChat or on a real phone.
+
 ## Status (2026-12-10)
 
 | What | State |
