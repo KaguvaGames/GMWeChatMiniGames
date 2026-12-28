@@ -185,8 +185,7 @@ The demo project is `source/GMWeChatMiniGames_gml`. Its first room runs the auto
 - `bash tools/extgen.sh` regenerates the GML API after `spec.gmidl` changes. It runs extgen on the build machine over
   SSH, then `tools/patch_ext_yy.py` (the HTML5 JS file mirrors every function as `gmwx_js_<name>`) and
   `tools/patch_extcore_web.pl` (ExtensionCore's callback handles on the web).
-- Build the HTML5 zip with Igor (`-- HTML5 zip`; this repo used GameNetworkingSockets'
-  `tools/html5_check/build_html5.ps1`).
+- Build the HTML5 zip with Igor (`-- HTML5 zip`).
 - Convert it, then run:
   ```powershell
   node tools/wxsim/run.mjs out\mg out\api tests\api_steps.json "query=autotest%3D1&sdk=3.8.0"
